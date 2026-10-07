@@ -76,6 +76,10 @@
   .publisher-card.is-unknown { border-left-color: #aaa; opacity: 0.7; }
   .publisher-name { font-family: var(--serif); font-size: 1rem; font-weight: 500; color: var(--ink); }
   .publisher-city { font-size: 0.8rem; color: var(--muted); margin-top: 2px; }
+  .sort-bar { margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: 0.78rem; color: var(--muted); }
+  .sort-btn { padding: 3px 10px; font-size: 0.78rem; font-family: var(--body); color: var(--muted); background: var(--paper); border: 1px solid var(--border); border-radius: 4px; cursor: pointer; transition: all 0.15s; }
+  .sort-btn:hover { background: var(--faint); color: var(--ink); }
+  .sort-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
   .pub-count { font-size: 0.82rem; color: var(--accent2); white-space: nowrap; flex-shrink: 0; }
   .pub-badge { font-size: 0.68rem; padding: 2px 7px; border-radius: 3px; border: 1px solid; letter-spacing: 0.03em; }
   .pub-badge-self { background: #f5ede0; color: #7a5c2a; border-color: #d4b880; }
@@ -131,6 +135,10 @@
     <div class="section-header">
       <span class="section-title">Forlag</span>
       <span class="section-count" id="count-publishers"></span>
+      <div class="sort-bar">Sorter:
+        <button class="sort-btn" data-sort="count" onclick="setPublisherSort('count')">Antall verk</button>
+        <button class="sort-btn" data-sort="name" onclick="setPublisherSort('name')">Navn</button>
+      </div>
     </div>
     <div id="publishers-list"><div class="loading-state"><span class="loading-dots">Laster</span></div></div>
   </div>
@@ -142,7 +150,7 @@ const SUPABASE_URL = 'https://lmsqnyssnxsiibnyguxy.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_w0SDuDAzg3L0EmtQe4QHDg_T-bW_ADO';
 const H = { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` };
 
-let allComposers = [], allPublishers = [], activeLetter = 'ALL', activeTab = 'composers';
+let allComposers = [], allPublishers = [], activeLetter = 'ALL', activeTab = 'composers', publisherSort = 'count';
 // role_id for Komponist — resolved on load
 let komponistRoleId = null;
 
@@ -150,11 +158,13 @@ let komponistRoleId = null;
 // composer page) returns to the same filtered view instead of a reset page.
 const initialParams = new URLSearchParams(window.location.search);
 if (initialParams.get('letter')) activeLetter = initialParams.get('letter');
+if (initialParams.get('psort') === 'name') publisherSort = 'name';
 if (window.location.hash === '#publishers') activeTab = 'publishers';
 
 function updateURL() {
   const params = new URLSearchParams();
   if (activeLetter !== 'ALL') params.set('letter', activeLetter);
+  if (publisherSort !== 'count') params.set('psort', publisherSort);
   const qs = params.toString();
   const hash = activeTab === 'publishers' ? '#publishers' : '';
   history.replaceState(null, '', `index.html${qs?'?'+qs:''}${hash}`);
@@ -260,8 +270,16 @@ async function fetchPublishers() {
   const pubRows = await fetchAll('/rest/v1/publication?select=publisher_id');
   pubRows.forEach(row => { if (row.publisher_id) countMap[row.publisher_id] = (countMap[row.publisher_id] || 0) + 1; });
 
-  allPublishers = publishers.map(p => ({ ...p, comp_count: countMap[p.publisher_id] || 0 }))
-    .sort((a,b) => b.comp_count - a.comp_count);
+  allPublishers = publishers.map(p => ({ ...p, comp_count: countMap[p.publisher_id] || 0 }));
+  renderPublishers();
+}
+
+function setPublisherSort(s) { publisherSort = s; renderPublishers(); updateURL(); }
+
+function renderPublishers() {
+  document.querySelectorAll('.sort-btn').forEach(b => b.classList.toggle('active', b.dataset.sort === publisherSort));
+  const byName = (a,b) => (a.publisher_name || '').localeCompare(b.publisher_name || '', 'no');
+  allPublishers.sort(publisherSort === 'name' ? byName : (a,b) => b.comp_count - a.comp_count || byName(a,b));
 
   document.getElementById('count-publishers').textContent = `${allPublishers.length} forlag`;
   document.getElementById('publishers-list').innerHTML = `<div class="publisher-list">
