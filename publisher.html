@@ -70,10 +70,19 @@ function renderTable() {
   if (!publications) return;
   const sortKey = window._sortKey || 'year';
   const sortDir = window._sortDir || 'asc';
+  const sortVal = c => {
+    if (sortKey==='id')    return String(c.publication_id);
+    if (sortKey==='year')  return c.year_issued ? String(c.year_issued) : '';
+    if (sortKey==='plate') return c.plate_number || '';
+    if (sortKey==='instr') { const i = instrMap[c.publication_id]; return i ? (i.description_no||'') : ''; }
+    return c.title || '';
+  };
+  const cmp = (x,y) => x.localeCompare(y,'no',{numeric:true,sensitivity:'base'});
   const sorted = [...publications].sort((a,b) => {
-    const va = sortKey==='title' ? (a.title||'') : String(a.year_issued||'');
-    const vb = sortKey==='title' ? (b.title||'') : String(b.year_issued||'');
-    return sortDir==='asc' ? va.localeCompare(vb,'no') : vb.localeCompare(va,'no');
+    const va = sortVal(a), vb = sortVal(b);
+    if (!va !== !vb) return va ? -1 : 1;           // empty values always last
+    const r = sortDir==='asc' ? cmp(va,vb) : cmp(vb,va);
+    return r || cmp(a.title||'', b.title||'');     // tie-break on title
   });
   document.querySelectorAll('.score-table th.sortable').forEach(th => {
     th.classList.remove('sort-asc','sort-desc');
@@ -194,11 +203,11 @@ async function load() {
         ? '<div class="loading-state">Ingen publikasjoner funnet.</div>'
         : `<table class="score-table">
             <thead><tr>
-              <th>ID</th>
+              <th class="sortable" data-sort="id">ID</th>
               <th class="sortable" data-sort="title">Tittel</th>
               <th class="sortable hide-sm" data-sort="year">År</th>
-              <th class="hide-sm">Platenr</th>
-              <th class="hide-sm">Besetning</th>
+              <th class="sortable hide-sm" data-sort="plate">Platenr</th>
+              <th class="sortable hide-sm" data-sort="instr">Besetning</th>
             </tr></thead>
             <tbody></tbody>
           </table>`}
