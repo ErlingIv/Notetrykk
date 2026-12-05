@@ -351,11 +351,21 @@ ORDER BY p.year_issued, p.title;
 ```
 
 ### Grants for new tables
+
+**Required from 2026-10-30:** Supabase no longer auto-grants Data API access to new tables in
+`public`. Any new table (or a table recreated via DROP + CREATE) is unreachable through
+PostgREST/supabase-js until granted, and the API returns "permission denied". Always put the
+grants in the same SQL as the CREATE TABLE. Existing tables are unaffected and keep their grants;
+`notetrykk_schema.sql` already has explicit table grants, so restoring from it is safe.
+
 ```sql
 GRANT SELECT ON public.table_name TO anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.table_name TO service_role;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO service_role;
 ```
+
+No INSERT/UPDATE/DELETE for `authenticated` — there is no user login; writes go through the
+secret key (service_role) only.
 
 -----
 
