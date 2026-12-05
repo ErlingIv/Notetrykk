@@ -45,6 +45,18 @@
   .score-table th.sortable:hover{color:var(--ink)}
   .score-table th.sort-asc::after{content:' ↑';font-size:0.65rem}
   .score-table th.sort-desc::after{content:' ↓';font-size:0.65rem}
+  .edit-btn{margin-top:1rem;font-family:var(--body);font-size:0.8rem;padding:4px 12px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--muted);cursor:pointer}
+  .edit-btn:hover{color:var(--accent);border-color:var(--accent)}
+  .edit-form{margin-top:1rem;padding-top:1rem;border-top:1px solid var(--faint);display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0.75rem}
+  .edit-form label{display:flex;flex-direction:column;gap:0.25rem;font-size:0.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em}
+  .edit-form input,.edit-form textarea{font-family:var(--body);font-size:0.92rem;padding:0.4rem 0.5rem;border:1px solid var(--border);border-radius:4px;background:#fff;color:var(--ink);text-transform:none;letter-spacing:0}
+  .edit-form .full{grid-column:1/-1}
+  .edit-form textarea{min-height:4rem;resize:vertical}
+  .edit-actions{grid-column:1/-1;display:flex;gap:0.5rem;align-items:center}
+  .edit-actions button{font-family:var(--body);font-size:0.85rem;padding:5px 14px;border-radius:4px;border:1px solid var(--border);background:var(--bg);cursor:pointer}
+  .edit-actions button.primary{background:var(--accent2);border-color:var(--accent2);color:#fff}
+  .edit-msg{font-size:0.82rem;color:var(--muted)}
+  .edit-msg.err{color:#a32d2d}
   .loading-state{text-align:center;padding:3rem;color:var(--muted);font-size:0.9rem}
   .error-state{color:#a32d2d;font-size:0.9rem;padding:1.5rem 0}
   @media(max-width:600px){.score-table th.hide-sm,.score-table td.hide-sm{display:none}}
@@ -196,7 +208,7 @@ async function load() {
 
     const aliasHtml = aliases.length ? `
       <div class="alias-block">
-        Alias / pseudonym: ${aliases.map(a => `<strong>${a.raw_name}</strong>`).join(' · ')}
+        Alias / pseudonym: ${aliases.map(a => `<strong>${esc(a.raw_name)}</strong>`).join(' · ')}
       </div>` : '';
 
     window._tableData = { publications, instrMap, pubMap, lyricistMap };
@@ -204,13 +216,15 @@ async function load() {
 
     el.innerHTML = `
       <div class="composer-hero">
-        <h1 class="composer-name">${displayName}</h1>
+        <h1 class="composer-name">${esc(displayName)}</h1>
+        ${(person.birth_year||person.death_year) ? `<div style="margin-top:0.35rem;color:var(--muted);font-size:0.95rem">${person.birth_year||'?'}–${person.death_year||''}</div>` : ''}
         <div class="badges">
           ${isAnon    ? '<span class="badge badge-anon">Anonym</span>' : ''}
           ${isCollect ? '<span class="badge badge-collect">Samling</span>' : ''}
         </div>
         ${aliasHtml}
         ${person.notes ? `<div class="bio-text" style="font-size:0.82rem;color:var(--muted);font-style:italic">${esc(person.notes)}</div>` : ''}
+        ${getServiceKey() ? editFormHtml(person) : ''}
       </div>
       <div class="scores-heading">
         Verk
@@ -242,6 +256,74 @@ async function load() {
     }
   } catch(e) {
     document.getElementById('content').innerHTML = `<p class="error-state">Feil: ${esc(e.message)}</p>`;
+  }
+}
+
+// ── Admin: edit person directly (only shown when the service key from publication_review.html is stored) ──
+const SERVICE_KEY_STORAGE = 'notetrykk_service_key';
+function getServiceKey() { try { return localStorage.getItem(SERVICE_KEY_STORAGE) || ''; } catch(e) { return ''; } }
+
+function editFormHtml(p) {
+  return `
+    <button class="edit-btn" id="editBtn" onclick="toggleEdit(true)">✎ Rediger person</button>
+    <div class="edit-form" id="editForm" style="display:none">
+      <label>Fornavn<input id="ef_first" value="${esc(p.first_name||'')}"></label>
+      <label>Etternavn<input id="ef_last" value="${esc(p.last_name||'')}"></label>
+      <label>Født (år)<input id="ef_born" inputmode="numeric" value="${esc(p.birth_year??'')}"></label>
+      <label>Død (år)<input id="ef_died" inputmode="numeric" value="${esc(p.death_year??'')}"></label>
+      <label class="full">Notat<textarea id="ef_notes">${esc(p.notes||'')}</textarea></label>
+      <div class="edit-actions">
+        <button class="primary" id="ef_save" onclick="savePerson()">Lagre</button>
+        <button onclick="toggleEdit(false)">Avbryt</button>
+        <span class="edit-msg" id="ef_msg"></span>
+      </div>
+    </div>`;
+}
+
+function toggleEdit(on) {
+  document.getElementById('editForm').style.display = on ? 'grid' : 'none';
+  document.getElementById('editBtn').style.display  = on ? 'none' : '';
+}
+
+async function savePerson() {
+  const msg = document.getElementById('ef_msg');
+  const v = id => document.getElementById(id).value.trim();
+  const first = v('ef_first'), last = v('ef_last'), born = v('ef_born'), died = v('ef_died');
+  let notes = v('ef_notes');
+  const showErr = t => { msg.className = 'edit-msg err'; msg.textContent = t; };
+  if (!last) return showErr('Etternavn er påkrevd.');
+  for (const y of [born, died]) if (y && !/^\d{3,4}$/.test(y)) return showErr('Årstall må være 3–4 siffer.');
+  // Same rule as publication_review.html: a full first name clears the initials-only review note
+  const hasFullFirst = /(^|[\s.\-])[^\s.\-]{2,}(?=$|[\s\-])/.test(first);
+  if (hasFullFirst) notes = notes.replace(/\s*NEEDS REVIEW: Initials-only first name\.?\s*/i, ' ').trim();
+  const body = {
+    first_name: first || null, last_name: last,
+    display_name: first ? `${last}, ${first}` : last,
+    birth_year: born ? parseInt(born, 10) : null,
+    death_year: died ? parseInt(died, 10) : null,
+    notes: notes || null,
+    is_edited: true, corrected_at: new Date().toISOString(), corrected_by: 'EI'
+  };
+  const sk = getServiceKey();
+  const btn = document.getElementById('ef_save');
+  btn.disabled = true; msg.className = 'edit-msg'; msg.textContent = 'Lagrer…';
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/person?person_id=eq.${encodeURIComponent(personId)}`, {
+      method: 'PATCH',
+      headers: { apikey: sk, Authorization: `Bearer ${sk}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+      body: JSON.stringify(body)
+    });
+    const t = await r.text();
+    if (!r.ok) {
+      if (t.includes('uq_person_display_name')) throw new Error(`Det finnes allerede en person som heter «${body.display_name}».`);
+      if (r.status === 401 || r.status === 403) throw new Error('Nøkkelen ble avvist — logg inn på nytt i publication_review.html.');
+      throw new Error(`${r.status}: ${t.slice(0, 150)}`);
+    }
+    if (!JSON.parse(t).length) throw new Error('Ingen rad ble oppdatert.');
+    msg.textContent = 'Lagret ✓';
+    await load();
+  } catch(e) {
+    btn.disabled = false; showErr(e.message);
   }
 }
 
