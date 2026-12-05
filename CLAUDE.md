@@ -167,7 +167,7 @@ The raw source is always preserved in `source_import` and linked via `publicatio
 
 | Pseudonym | Real name |
 |-----------|-----------|
-| Aletter, Wilhelm | Alphonse Tellier |
+| Tellier, Alphonse | Wilhelm Aletter |
 | Bachmann, G | Fr. Behr |
 | Bolt, Finn | Sigurd Lie |
 | Bonheur, Theo | Thomas Bulch |
