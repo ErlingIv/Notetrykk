@@ -601,7 +601,17 @@ function savePersonName(personId, pid) {
   if (!last) { toast('Etternavn er pakrevd', true); return; }
   var disp = first ? last+', '+first : last;
   var now = new Date().toISOString();
-  patch('/rest/v1/person?person_id=eq.'+personId, {last_name:last,first_name:first||null,display_name:disp,is_edited:true,corrected_at:now,corrected_by:'EI'}).then(function(){
+  var body = {last_name:last,first_name:first||null,display_name:disp,is_edited:true,corrected_at:now,corrected_by:'EI'};
+  // A full first name has at least one word of 2+ letters not ending in "." (e.g. "Otto", not "O." or "Chr.")
+  var hasFullFirst = /(^|[\s.\-])[^\s.\-]{2,}(?=$|[\s\-])/.test(first);
+  var REVIEW_NOTE = /\s*NEEDS REVIEW: Initials-only first name\.?\s*/i;
+  get('/rest/v1/person?person_id=eq.'+personId+'&select=notes').then(function(rows){
+    var notes = (rows && rows[0] && rows[0].notes) || '';
+    if (hasFullFirst && REVIEW_NOTE.test(notes)) {
+      body.notes = notes.replace(REVIEW_NOTE, ' ').trim() || null;
+    }
+    return patch('/rest/v1/person?person_id=eq.'+personId, body);
+  }).then(function(){
     toast('Navn lagret');
     loadDetail(currentPub.publication_id);
   }).catch(function(e){toast(e.message,true);});
