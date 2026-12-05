@@ -336,6 +336,10 @@ function handleYearKeydown(e) {
   if (/^\d{3,4}$/.test(query)) window.location = `year.html?y=${query}`;
 }
 
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
 async function doSearch(query) {
   const el = document.getElementById('searchResults');
   el.style.display = 'block'; el.innerHTML = '<div class="search-empty">Søker…</div>';
@@ -358,6 +362,20 @@ async function doSearch(query) {
     if (persons.length) {
       html += `<div class="search-section-label">Komponister</div>`;
       persons.forEach(p => { const name = [p.last_name, p.first_name].filter(Boolean).join(', '); html += `<a class="search-result-item" href="composer.html?id=${p.person_id}"><span class="search-result-title">${name}</span><span class="search-result-meta">→ komponistside</span></a>`; });
+    }
+    // Pseudonyms / name variants (person_alias) — so a name printed on the score finds the real person
+    const aliases = await fetch(`${SUPABASE_URL}/rest/v1/person_alias?raw_name=ilike.*${encodeURIComponent(query)}*&select=person_id,raw_name,alias_type&order=raw_name.asc&limit=5`, { headers: H }).then(r => r.json());
+    const shownIds = new Set(persons.map(p => p.person_id));
+    const aliasHits = aliases.filter(a => !shownIds.has(a.person_id));
+    if (aliasHits.length) {
+      const ids = [...new Set(aliasHits.map(a => a.person_id))];
+      const real = await fetch(`${SUPABASE_URL}/rest/v1/person?person_id=in.(${ids.join(',')})&select=person_id,first_name,last_name`, { headers: H }).then(r => r.json());
+      const realMap = Object.fromEntries(real.map(p => [p.person_id, [p.last_name, p.first_name].filter(Boolean).join(', ')]));
+      html += `<div class="search-section-label">Pseudonymer</div>`;
+      aliasHits.forEach(a => {
+        const label = a.alias_type === 'pseudonym' ? 'pseudonym for' : 'navnevariant av';
+        html += `<a class="search-result-item" href="composer.html?id=${a.person_id}"><span class="search-result-title">${escHtml(a.raw_name)}</span><span class="search-result-meta">${label} ${escHtml(realMap[a.person_id] || '—')} →</span></a>`;
+      });
     }
     if (!html) html = '<div class="search-empty">Ingen treff</div>';
   } catch(e) { html = '<div class="search-empty">Søkefeil</div>'; }
